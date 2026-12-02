@@ -30,6 +30,8 @@ class AppStateManager extends ChangeNotifier {
   int get totalSks => _courses.fold(0, (sum, c) => sum + c.sks);
 
   Timer? _autoCompleteTimer;
+  DateTime _lastCheckedTime = DateTime.now();
+
   Future<void> init() async {
     _isLoading = true;
     notifyListeners();
@@ -37,13 +39,36 @@ class AppStateManager extends ChangeNotifier {
     await refresh();
     await AlarmNotificationService.instance.rescheduleAll(_tasks);
     await AlarmNotificationService.instance.rescheduleAllCourses(_courses);
-    // 2. Tambahkan timer pengecekan otomatis tiap 1 menit:
 
+    // Timer setiap 30 detik: auto-complete tugas, update countdown & reset hari saat jam 00:00
+    _lastCheckedTime = DateTime.now();
     _autoCompleteTimer?.cancel();
-    _autoCompleteTimer = Timer.periodic(const Duration(minutes: 1), (_) {
-      _autoCompleteExpiredTasks();
+    _autoCompleteTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      _onPeriodicTick();
     });
     _isLoading = false;
+    notifyListeners();
+  }
+
+  Future<void> _onPeriodicTick() async {
+    final now = DateTime.now();
+    final dayChanged = now.year != _lastCheckedTime.year ||
+        now.month != _lastCheckedTime.month ||
+        now.day != _lastCheckedTime.day;
+    final minuteChanged = now.minute != _lastCheckedTime.minute ||
+        now.hour != _lastCheckedTime.hour;
+
+    final tasksUpdated = await _autoCompleteExpiredTasks();
+    _lastCheckedTime = now;
+
+    if (dayChanged || minuteChanged || tasksUpdated) {
+      notifyListeners();
+    }
+  }
+
+  Future<void> onAppResumed() async {
+    _lastCheckedTime = DateTime.now();
+    await _autoCompleteExpiredTasks();
     notifyListeners();
   }
 
@@ -58,7 +83,7 @@ class AppStateManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _autoCompleteExpiredTasks() async {
+  Future<bool> _autoCompleteExpiredTasks() async {
     final now = DateTime.now();
     bool anyUpdate = false;
 
@@ -79,16 +104,17 @@ class AppStateManager extends ChangeNotifier {
       }
     }
 
-    if(anyUpdate){
+    if (anyUpdate) {
       _tasks = await _db.getAllTasks();
-      
     }
+    return anyUpdate;
   }
 
   // ================= COURSES =================
   List<Course> getCoursesForDay(int dayOfWeek) {
     return _courses.where((c) => c.dayOfWeek == dayOfWeek).toList()
-      ..sort((a, b) => a.startTime.compareTo(b.startTime));
+      ..sort((a, b) => DateTimeUtils.timeStringToMinutes(a.startTime)
+          .compareTo(DateTimeUtils.timeStringToMinutes(b.startTime)));
   }
 
   Course? getCourseById(String? id) {
@@ -142,7 +168,7 @@ class AppStateManager extends ChangeNotifier {
     for (final c in todayCourses) {
       final startMin = DateTimeUtils.timeStringToMinutes(c.startTime);
       final endMin = DateTimeUtils.timeStringToMinutes(c.endTime);
-      if (currentMinutes >= startMin && currentMinutes <= endMin) {
+      if (currentMinutes >= startMin && currentMinutes < endMin) {
         return c;
       }
     }
@@ -164,7 +190,7 @@ class AppStateManager extends ChangeNotifier {
     final currentMinutes = now.hour * 60 + now.minute;
     final startMin = DateTimeUtils.timeStringToMinutes(course.startTime);
     final endMin = DateTimeUtils.timeStringToMinutes(course.endTime);
-    return currentMinutes >= startMin && currentMinutes <= endMin;
+    return currentMinutes >= startMin && currentMinutes < endMin;
   }
 
   String getNextClassCountdown(Course course) {

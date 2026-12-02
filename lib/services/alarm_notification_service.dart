@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
@@ -42,14 +43,34 @@ class AlarmNotificationService {
   Future<void> init(GlobalKey<NavigatorState> navKey) async {
     navigatorKey = navKey;
 
-    // 1. Inisialisasi Timezone
+    // 1. Inisialisasi Timezone sesuai offset jam perangkat (WIB/WITA/WIT/dll)
     try {
       tz.initializeTimeZones();
-      try {
-        tz.setLocalLocation(tz.getLocation('Asia/Jakarta'));
-      } catch (_) {
-        tz.setLocalLocation(tz.local);
+      final deviceOffset = DateTime.now().timeZoneOffset;
+      tz.Location? matchedLocation;
+
+      // Cek timezone Indonesia/Asia umum terlebih dahulu, lalu semua lokasi
+      for (final candidate in ['Asia/Jakarta', 'Asia/Makassar', 'Asia/Jayapura']) {
+        try {
+          final loc = tz.getLocation(candidate);
+          if (loc.currentTimeZone.offset == deviceOffset) {
+            matchedLocation = loc;
+            break;
+          }
+        } catch (_) {}
       }
+
+      if (matchedLocation == null) {
+        for (final loc in tz.timeZoneDatabase.locations.values) {
+          if (loc.currentTimeZone.offset == deviceOffset) {
+            matchedLocation = loc;
+            break;
+          }
+        }
+      }
+
+      tz.setLocalLocation(matchedLocation ?? tz.local);
+      debugPrint('[AlarmService] Timezone set to ${tz.local.name} (offset: $deviceOffset)');
     } catch (e) {
       debugPrint('[AlarmService] Timezone init error: $e');
     }
@@ -448,15 +469,23 @@ class AlarmNotificationService {
       audioAttributesUsage: AudioAttributesUsage.notification,
       category: isAlarm ? AndroidNotificationCategory.alarm : AndroidNotificationCategory.reminder,
       fullScreenIntent: isAlarm,
+      visibility: NotificationVisibility.public,
+      additionalFlags: isAlarm ? Int32List.fromList(<int>[4]) : null,
     );
 
     const iosDetails = DarwinNotificationDetails(
       presentAlert: true,
       presentSound: true,
       presentBadge: true,
+      interruptionLevel: InterruptionLevel.timeSensitive,
     );
 
     final details = NotificationDetails(android: androidDetails, iOS: iosDetails);
+
+    // Gunakan alarmClock untuk alarm agar membangunkan HP tepat waktu meski aplikasi ditutup
+    final preferredMode = isAlarm
+        ? AndroidScheduleMode.alarmClock
+        : AndroidScheduleMode.exactAllowWhileIdle;
 
     try {
       await _notificationsPlugin.zonedSchedule(
@@ -465,12 +494,12 @@ class AlarmNotificationService {
         body: body,
         scheduledDate: tzScheduledDate,
         notificationDetails: details,
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        androidScheduleMode: preferredMode,
         matchDateTimeComponents: matchDateTimeComponents,
         payload: payload,
       );
     } catch (e) {
-      // Fallback if exact alarm not yet granted
+      // Fallback jika izin exact alarm belum diberikan oleh sistem
       try {
         await _notificationsPlugin.zonedSchedule(
           id: id,
@@ -478,12 +507,25 @@ class AlarmNotificationService {
           body: body,
           scheduledDate: tzScheduledDate,
           notificationDetails: details,
-          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          androidScheduleMode: AndroidScheduleMode.alarmClock,
           matchDateTimeComponents: matchDateTimeComponents,
           payload: payload,
         );
-      } catch (fallbackError) {
-        debugPrint('[AlarmService] Fallback zonedSchedule failed: $fallbackError');
+      } catch (_) {
+        try {
+          await _notificationsPlugin.zonedSchedule(
+            id: id,
+            title: title,
+            body: body,
+            scheduledDate: tzScheduledDate,
+            notificationDetails: details,
+            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+            matchDateTimeComponents: matchDateTimeComponents,
+            payload: payload,
+          );
+        } catch (fallbackError) {
+          debugPrint('[AlarmService] Fallback zonedSchedule failed: $fallbackError');
+        }
       }
     }
   }

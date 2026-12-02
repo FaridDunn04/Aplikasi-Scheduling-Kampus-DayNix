@@ -7,8 +7,32 @@ import 'widgets/urgent_tasks_section.dart';
 import 'dialogs/settings_dialog.dart';
 import '../main_navigation_screen.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      AppStateManager.instance.onAppResumed();
+    }
+  }
 
   String _getGreeting() {
     final hour = DateTime.now().hour;
@@ -19,12 +43,11 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
-    final datePillText = DateFormat('EEE, MMM d').format(now);
-
     return ListenableBuilder(
       listenable: AppStateManager.instance,
       builder: (context, _) {
+        final now = DateTime.now();
+        final datePillText = DateFormat('EEE, MMM d').format(now);
         final state = AppStateManager.instance;
         final nextClass = state.getNextClass();
         final todayCourses = state.getCoursesForDay(now.weekday);

@@ -288,27 +288,29 @@ class NextClassCard extends StatelessWidget {
                 ],
               ],
             ),
-            const SizedBox(height: 14),
+            if (isOngoing) ...[
+              const SizedBox(height: 14),
 
-            // Progress Bar
-            Container(
-              height: 5,
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: Colors.white.withAlpha(45),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: FractionallySizedBox(
-                alignment: Alignment.centerLeft,
-                widthFactor: progress,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(4),
+              // Progress Bar (only shown while the class is actively ongoing)
+              Container(
+                height: 5,
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  color: Colors.white.withAlpha(45),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: FractionallySizedBox(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: progress,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
                   ),
                 ),
               ),
-            ),
+            ],
           ],
         ),
       ),
