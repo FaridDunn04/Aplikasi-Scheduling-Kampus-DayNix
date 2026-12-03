@@ -27,16 +27,16 @@ class AlarmNotificationService {
 
   AlarmNotificationService._init();
 
-  // Channel ID & Names for Android
-  static const String channelIdAlarm = 'daynix_alarm_channel_v1';
+  // Channel ID & Names for Android (v2 agar Android memperbarui cache Importance.max & heads-up)
+  static const String channelIdAlarm = 'daynix_alarm_channel_v2';
   static const String channelNameAlarm = 'DayNix Assignment Reminder Alarm';
   static const String channelDescAlarm = 'Plays alarm ringtone when course assignment reminder time arrives.';
 
-  static const String channelIdCountdown = 'daynix_countdown_channel_v1';
+  static const String channelIdCountdown = 'daynix_countdown_channel_v2';
   static const String channelNameCountdown = 'DayNix Assignment Deadline Countdown';
   static const String channelDescCountdown = 'Periodic countdown notifications for the final 5 minutes before deadline.';
 
-  static const String channelIdCourse = 'daynix_course_channel_v1';
+  static const String channelIdCourse = 'daynix_course_channel_v2';
   static const String channelNameCourse = 'DayNix Class Schedule Reminder';
   static const String channelDescCourse = 'Reminders before class starts (10, 5, and 2 minutes before).';
 
@@ -98,15 +98,22 @@ class AlarmNotificationService {
         .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
 
     if (androidPlugin != null) {
-      // Hapus channel versi lama agar channel baru aktif bersih
-      try {
-        await androidPlugin.deleteNotificationChannel(channelId: 'unisched_alarm_channel');
-        await androidPlugin.deleteNotificationChannel(channelId: 'unisched_alarm_channel_v2');
-        await androidPlugin.deleteNotificationChannel(channelId: 'unisched_countdown_channel');
-        await androidPlugin.deleteNotificationChannel(channelId: 'unisched_course_channel');
-      } catch (_) {}
+      // Hapus channel versi lama agar channel v2 aktif bersih dengan heads-up Importance.max
+      for (final oldId in [
+        'unisched_alarm_channel',
+        'unisched_alarm_channel_v2',
+        'unisched_countdown_channel',
+        'unisched_course_channel',
+        'daynix_alarm_channel_v1',
+        'daynix_countdown_channel_v1',
+        'daynix_course_channel_v1',
+      ]) {
+        try {
+          await androidPlugin.deleteNotificationChannel(channelId: oldId);
+        } catch (_) {}
+      }
 
-      // Channel 1: Alarm Pengingat (Prioritas Max, Bersuara Keras dari res/raw, Mengikuti Silent Mode HP)
+      // Channel 1: Alarm Pengingat (Prioritas Max, Heads-Up Banner, Suara Alarm)
       await androidPlugin.createNotificationChannel(
         const AndroidNotificationChannel(
           channelIdAlarm,
@@ -127,7 +134,7 @@ class AlarmNotificationService {
           channelIdCountdown,
           channelNameCountdown,
           description: channelDescCountdown,
-          importance: Importance.high,
+          importance: Importance.max,
           playSound: true,
           enableVibration: true,
         ),
@@ -139,7 +146,7 @@ class AlarmNotificationService {
           channelIdCourse,
           channelNameCourse,
           description: channelDescCourse,
-          importance: Importance.high,
+          importance: Importance.max,
           playSound: true,
           enableVibration: true,
         ),
@@ -413,8 +420,8 @@ class AlarmNotificationService {
           channelId: channelIdCourse,
           channelName: channelNameCourse,
           channelDesc: channelDescCourse,
-          importance: Importance.high,
-          priority: Priority.high,
+          importance: Importance.max,
+          priority: Priority.max,
           payload: course.id,
           isAlarm: false,
           matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
@@ -461,8 +468,8 @@ class AlarmNotificationService {
       channelId,
       channelName,
       channelDescription: channelDesc,
-      importance: importance,
-      priority: priority,
+      importance: Importance.max,
+      priority: Priority.max,
       playSound: true,
       sound: isAlarm ? const RawResourceAndroidNotificationSound('alarm_ringtone') : null,
       enableVibration: true,
@@ -470,7 +477,20 @@ class AlarmNotificationService {
       category: isAlarm ? AndroidNotificationCategory.alarm : AndroidNotificationCategory.reminder,
       fullScreenIntent: isAlarm,
       visibility: NotificationVisibility.public,
+      ticker: isAlarm ? 'DayNix Alarm' : 'DayNix Reminder',
+      autoCancel: !isAlarm,
+      ongoing: isAlarm,
       additionalFlags: isAlarm ? Int32List.fromList(<int>[4]) : null,
+      actions: isAlarm
+          ? const <AndroidNotificationAction>[
+              AndroidNotificationAction(
+                'dismiss_alarm',
+                'Dismiss',
+                cancelNotification: true,
+                showsUserInterface: false,
+              ),
+            ]
+          : null,
     );
 
     const iosDetails = DarwinNotificationDetails(
@@ -482,11 +502,8 @@ class AlarmNotificationService {
 
     final details = NotificationDetails(android: androidDetails, iOS: iosDetails);
 
-    // Gunakan alarmClock untuk alarm agar membangunkan HP tepat waktu meski aplikasi ditutup
-    final preferredMode = isAlarm
-        ? AndroidScheduleMode.alarmClock
-        : AndroidScheduleMode.exactAllowWhileIdle;
-
+    // Gunakan AndroidScheduleMode.alarmClock agar Android AlarmManager.setAlarmClock()
+    // membangunkan HP tepat detik itu juga tanpa ditunda Doze meski aplikasi ditutup total.
     try {
       await _notificationsPlugin.zonedSchedule(
         id: id,
@@ -494,12 +511,11 @@ class AlarmNotificationService {
         body: body,
         scheduledDate: tzScheduledDate,
         notificationDetails: details,
-        androidScheduleMode: preferredMode,
+        androidScheduleMode: AndroidScheduleMode.alarmClock,
         matchDateTimeComponents: matchDateTimeComponents,
         payload: payload,
       );
     } catch (e) {
-      // Fallback jika izin exact alarm belum diberikan oleh sistem
       try {
         await _notificationsPlugin.zonedSchedule(
           id: id,
@@ -507,25 +523,12 @@ class AlarmNotificationService {
           body: body,
           scheduledDate: tzScheduledDate,
           notificationDetails: details,
-          androidScheduleMode: AndroidScheduleMode.alarmClock,
+          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
           matchDateTimeComponents: matchDateTimeComponents,
           payload: payload,
         );
-      } catch (_) {
-        try {
-          await _notificationsPlugin.zonedSchedule(
-            id: id,
-            title: title,
-            body: body,
-            scheduledDate: tzScheduledDate,
-            notificationDetails: details,
-            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-            matchDateTimeComponents: matchDateTimeComponents,
-            payload: payload,
-          );
-        } catch (fallbackError) {
-          debugPrint('[AlarmService] Fallback zonedSchedule failed: $fallbackError');
-        }
+      } catch (fallbackError) {
+        debugPrint('[AlarmService] Fallback zonedSchedule failed: $fallbackError');
       }
     }
   }
@@ -559,6 +562,44 @@ class AlarmNotificationService {
       isAlarm: true,
     );
     debugPrint('[AlarmService] Alarm snoozed for $minutes minutes until $snoozeTime');
+  }
+
+  // Test alarm in 5 seconds (works even when app is closed)
+  Future<void> scheduleTestAlarmIn5Seconds() async {
+    final testTime = DateTime.now().add(const Duration(seconds: 5));
+    await _scheduleZonedNotification(
+      id: 999999,
+      title: '⏰ DayNix Test Alarm',
+      body: 'Alarm works outside the app! Tap Dismiss to stop.',
+      scheduledDate: testTime,
+      channelId: channelIdAlarm,
+      channelName: channelNameAlarm,
+      channelDesc: channelDescAlarm,
+      importance: Importance.max,
+      priority: Priority.max,
+      payload: 'test_alarm',
+      isAlarm: true,
+    );
+  }
+
+  Future<Map<String, bool>> getPermissionStatus() async {
+    final androidPlugin = _notificationsPlugin
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    if (androidPlugin == null) {
+      return {'notifications': true, 'exactAlarms': true};
+    }
+    final notifEnabled = await androidPlugin.areNotificationsEnabled() ?? true;
+    final exactAllowed = await androidPlugin.canScheduleExactNotifications() ?? true;
+    return {'notifications': notifEnabled, 'exactAlarms': exactAllowed};
+  }
+
+  Future<void> requestPermissions() async {
+    final androidPlugin = _notificationsPlugin
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    if (androidPlugin != null) {
+      await androidPlugin.requestNotificationsPermission();
+      await androidPlugin.requestExactAlarmsPermission();
+    }
   }
 
   // Reschedule all active tasks

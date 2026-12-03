@@ -1,9 +1,34 @@
 import 'package:flutter/material.dart';
 import '../../../state/app_state_manager.dart';
+import '../../../services/alarm_notification_service.dart';
 import '../../alarm/dialogs/alarm_catalog_dialog.dart';
 
-class SettingsDialog extends StatelessWidget {
+class SettingsDialog extends StatefulWidget {
   const SettingsDialog({super.key});
+
+  @override
+  State<SettingsDialog> createState() => _SettingsDialogState();
+}
+
+class _SettingsDialogState extends State<SettingsDialog> {
+  bool _notifGranted = true;
+  bool _exactAlarmGranted = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPermissions();
+  }
+
+  Future<void> _loadPermissions() async {
+    final status = await AlarmNotificationService.instance.getPermissionStatus();
+    if (mounted) {
+      setState(() {
+        _notifGranted = status['notifications'] ?? true;
+        _exactAlarmGranted = status['exactAlarms'] ?? true;
+      });
+    }
+  }
 
   void _confirmResetData(BuildContext context) {
     showDialog(
@@ -80,6 +105,52 @@ class SettingsDialog extends StatelessWidget {
                     builder: (ctx) => const AlarmCatalogDialog(),
                   );
                 },
+              ),
+              const Divider(height: 1),
+
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  (_notifGranted && _exactAlarmGranted)
+                      ? Icons.notifications_active_outlined
+                      : Icons.warning_amber_rounded,
+                  color: (_notifGranted && _exactAlarmGranted) ? Colors.blue : Colors.orange,
+                ),
+                title: const Text('Test Alarm & Permissions'),
+                subtitle: Text(
+                  (_notifGranted && _exactAlarmGranted)
+                      ? 'Tap to test alarm outside app (5s)'
+                      : 'Exact Alarm / Notification permission needed!',
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!_notifGranted || !_exactAlarmGranted)
+                      TextButton(
+                        onPressed: () async {
+                          await AlarmNotificationService.instance.requestPermissions();
+                          await _loadPermissions();
+                        },
+                        child: const Text('Allow'),
+                      ),
+                    FilledButton.tonal(
+                      onPressed: () async {
+                        await AlarmNotificationService.instance.requestPermissions();
+                        await AlarmNotificationService.instance.scheduleTestAlarmIn5Seconds();
+                        await _loadPermissions();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Test alarm set for 5 seconds! Close/minimize app to test.'),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        }
+                      },
+                      child: const Text('Test 5s'),
+                    ),
+                  ],
+                ),
               ),
               const Divider(height: 1),
 
